@@ -1,0 +1,61 @@
+name: Setup PR Test Branch
+
+on:
+  repository_dispatch:
+    types: [test-pr]
+
+jobs:
+  setup-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Sandbox
+        uses: actions/checkout@v4
+        with:
+          # Use PAT to verify if we need to push to protected branches or trigger workflows
+          token: ${{ secrets.BOT_PAT || secrets.GITHUB_TOKEN }} 
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config --global user.name 'Simili Bot Automation'
+          git config --global user.email 'automation@simili.bot'
+
+      - name: Create Test Branch
+        run: |
+          # Checkout main first to base off updated code
+          git checkout main
+          git pull origin main
+          
+          BRANCH_NAME="bot-test/pr-${{ github.event.client_payload.pr_number }}"
+          
+          # Check if branch exists locally
+          if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
+            git checkout $BRANCH_NAME
+          else
+            git checkout -b $BRANCH_NAME
+          fi
+          
+          # Modify triage.yml to point to the PR branch of the BOT repo
+          # We use sed to replace the 'uses' line. 
+          # Assuming the pattern is specifically 'uses: similigh/simili-bot@main' or so.
+          # We'll make it generic for 'uses: similigh/simili-bot@...'
+          sed -i 's|uses: similigh/simili-bot@.*|uses: similigh/simili-bot@${{ github.event.client_payload.pr_branch }}|g' .github/workflows/triage.yml
+          
+          git add .github/workflows/triage.yml
+          git commit -m "Configure test for PR #${{ github.event.client_payload.pr_number }} (Ref: ${{ github.event.client_payload.pr_branch }})" || echo "No changes to commit"
+          git push origin $BRANCH_NAME --force
+
+      - name: Create PR for Test
+        env:
+          GH_TOKEN: ${{ secrets.BOT_PAT || secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH_NAME="bot-test/pr-${{ github.event.client_payload.pr_number }}"
+          
+          # Check if PR already exists
+          existing_pr=$(gh pr list --head "$BRANCH_NAME" --json number --jq '.[0].number')
+          
+          if [ -z "$existing_pr" ]; then
+            gh pr create --base main --head "$BRANCH_NAME" --title "Test PR #${{ github.event.client_payload.pr_number }}" --body "This PR tests the changes from `simili-bot` PR #${{ github.event.client_payload.pr_number }}."
+          else
+            echo "PR #$existing_pr already exists."
+          fi

@@ -5,6 +5,9 @@ on:
     types: [opened, edited, reopened]
   pull_request:
     types: [opened, edited, reopened]
+  push:
+    branches:
+      - 'bot-test/**'
 
 permissions:
   contents: read
